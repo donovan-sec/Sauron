@@ -1,6 +1,12 @@
+import base64
+
 import requests
 import yaml
 import dns.resolver
+from termcolor import colored
+
+# Bound every outbound call so a stalled peer cannot hang the process.
+REQUEST_TIMEOUT = 10
 
 # Load API keys from config file
 def load_config():
@@ -28,33 +34,43 @@ __, , _ __,    _, __,    _,  _, _,_ __,  _, _, _
 # Function to query Shodan
 def shodan_lookup(ip):
     url = f"https://api.shodan.io/shodan/host/{ip}?key={config['shodan_api_key']}"
-    response = requests.get(url)
+    response = requests.get(url, timeout=REQUEST_TIMEOUT)
     return response.json()
 
 # Function to query FOFA
 def fofa_lookup(ip):
-    base64_query = f"ip={ip}".encode('utf-8').hex()  # FOFA requires base64 query
-    url = f"https://fofa.so/api/v1/search/all?email={config['fofa_email']}&key={config['fofa_api_key']}&qbase64={base64_query}"
-    response = requests.get(url)
+    # FOFA's qbase64 parameter is standard base64.
+    base64_query = base64.b64encode(f"ip={ip}".encode("utf-8")).decode("ascii")
+    response = requests.get(
+        "https://fofa.info/api/v1/search/all",
+        params={
+            "email": config["fofa_email"],
+            "key": config["fofa_api_key"],
+            "qbase64": base64_query,
+        },
+        timeout=REQUEST_TIMEOUT,
+    )
     return response.json()
 
 # Function to query IPinfo
 def ipinfo_lookup(ip):
     url = f"https://ipinfo.io/{ip}?token={config['ipinfo_token']}"
-    response = requests.get(url)
+    response = requests.get(url, timeout=REQUEST_TIMEOUT)
     return response.json()
 
 # Function to query VirusTotal
 def virustotal_lookup(ip):
     url = f"https://www.virustotal.com/api/v3/ip_addresses/{ip}"
     headers = {"x-apikey": config['virustotal_api_key']}
-    response = requests.get(url, headers=headers)
+    response = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT)
     return response.json()
 
 # Function for DNS lookups using 1.1.1.1 resolver
 def dns_lookup(domain):
     resolver = dns.resolver.Resolver()
     resolver.nameservers = ['1.1.1.1']  # Cloudflare DNS
+    resolver.timeout = REQUEST_TIMEOUT
+    resolver.lifetime = REQUEST_TIMEOUT
 
     record_types = ['A', 'MX', 'NS', 'TXT', 'CNAME', 'SOA', 'AAAA']
     dns_results = {}
